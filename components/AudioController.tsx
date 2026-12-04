@@ -198,6 +198,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   const startingRef = useRef(false);
 
   const rawBufferRef = useRef<ArrayBuffer | null>(null);
+  const decodedBufferRef = useRef<AudioBuffer | null>(null);
   const webAudioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
   const bufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
@@ -296,7 +297,19 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         const ctx = webAudioCtxRef.current ?? new AudioCtx();
         webAudioCtxRef.current = ctx;
 
-        // Must be called synchronously inside the user gesture for iOS Safari / Chrome
+        // Synchronous iOS Safari silent-buffer unlock inside user gesture
+        if (ctx.state === 'suspended') {
+          try {
+            const silent = ctx.createBuffer(1, 1, 22050);
+            const unlockSrc = ctx.createBufferSource();
+            unlockSrc.buffer = silent;
+            unlockSrc.connect(ctx.destination);
+            unlockSrc.start(0);
+          } catch {
+            // Ignore
+          }
+        }
+
         const resumePromise = ctx.state === 'suspended' ? ctx.resume() : Promise.resolve();
 
         const gain = gainNodeRef.current ?? ctx.createGain();
@@ -305,12 +318,22 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
           gainNodeRef.current = gain;
         }
 
-        // Clone ArrayBuffer because decodeAudioData detaches the buffer
-        const bufferCopy = rawBufferRef.current.slice(0);
+        const decodePromise = decodedBufferRef.current
+          ? Promise.resolve(decodedBufferRef.current)
+          : ctx.decodeAudioData(rawBufferRef.current.slice(0)).then((d) => {
+              decodedBufferRef.current = d;
+              return d;
+            });
 
-        Promise.all([resumePromise, ctx.decodeAudioData(bufferCopy)])
+        Promise.all([resumePromise, decodePromise])
           .then(([, decoded]) => {
             if (isMutedRef.current || hasStartedRef.current) {
+              startingRef.current = false;
+              return;
+            }
+
+            // Do not mark started if iOS/Android still kept AudioContext suspended
+            if (ctx.state !== 'running') {
               startingRef.current = false;
               return;
             }
@@ -398,14 +421,14 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       attemptStartAudio(false);
     }
 
-    // Unlock on first real user activation gesture
+    // Unlock on valid activation gestures (click, touchend, keydown — iOS Safari requires touchend/click)
     const onFirstGesture = () => {
       if (!hasStartedRef.current && !isMutedRef.current) {
         attemptStartAudio(true);
       }
     };
 
-    const events: (keyof WindowEventMap)[] = ['pointerdown', 'click', 'touchstart', 'keydown'];
+    const events: (keyof WindowEventMap)[] = ['click', 'touchend', 'keydown'];
     events.forEach((ev) =>
       window.addEventListener(ev, onFirstGesture, { capture: true, passive: true })
     );

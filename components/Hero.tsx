@@ -45,7 +45,7 @@ function preloadAndDecode(src: string): Promise<void> {
 }
 
 export default function Hero() {
-  const { playPortalSfx, skipPortalSfx } = useAudioController();
+  const { playPortalSfx, startClockAudio, stopPortalSfx } = useAudioController();
   const [phase, setPhase] = useState<Phase>('loading');
 
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
@@ -75,8 +75,10 @@ export default function Hero() {
     if (stageShellRef.current) {
       stageShellRef.current.style.clipPath = 'none';
     }
+    stopPortalSfx();
+    startClockAudio();
     setPhase('final');
-  }, []);
+  }, [startClockAudio, stopPortalSfx]);
 
   // Wait for orientation-matched hero image to load & decode, then auto-start
   useEffect(() => {
@@ -339,13 +341,12 @@ export default function Hero() {
   }, [phase, isMobile, reducedMotion]);
 
   const handleSkip = useCallback(() => {
-    skipPortalSfx();
     if (tlRef.current) {
       tlRef.current.progress(1);
     } else {
       finishSequence();
     }
-  }, [finishSequence, skipPortalSfx]);
+  }, [finishSequence]);
 
   return (
     <main className="hero-root">

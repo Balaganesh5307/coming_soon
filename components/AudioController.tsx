@@ -17,7 +17,8 @@ interface AudioContextValue {
   hasStarted: boolean;
   toggleMute: () => void;
   playPortalSfx: (getElapsedSec?: () => number) => void;
-  skipPortalSfx: () => void;
+  startClockAudio: () => void;
+  stopPortalSfx: () => void;
 }
 
 const AudioCtrlContext = createContext<AudioContextValue | null>(null);
@@ -36,13 +37,15 @@ export function useAudioController(): AudioContextValue {
  * - 0.0-1.6s: Crisp electric lightning arc snaps
  * - 1.4-3.2s: Warm detuned emerald harmonic drone
  * - 3.2-6.4s: Rising void whoosh + deep sub-bass release impact at 5.4s
- * Returns a stop() handle so "Skip intro" can silence it immediately.
  */
-function triggerPortalSfxNodes(ctx: AudioContext, offsetSec = 0): () => void {
-  const stopHandles: (() => void)[] = [];
+function triggerPortalSfxNodes(
+  ctx: AudioContext,
+  offsetSec = 0,
+  onRegisterMaster?: (master: GainNode) => void
+) {
   try {
-    const totalDur = TIMELINE_CONFIG.STAGE_6_EXPAND_END;
-    if (offsetSec >= totalDur - 0.25) return () => {};
+    const totalDur = 6.4;
+    if (offsetSec >= totalDur - 0.25) return;
 
     const now = ctx.currentTime;
     const t0 = now - offsetSec;
@@ -52,15 +55,7 @@ function triggerPortalSfxNodes(ctx: AudioContext, offsetSec = 0): () => void {
     master.gain.setValueAtTime(0.001, now);
     master.gain.linearRampToValueAtTime(0.7, now + 0.06);
     master.connect(ctx.destination);
-    stopHandles.push(() => {
-      try {
-        master.gain.cancelScheduledValues(ctx.currentTime);
-        master.gain.setValueAtTime(0, ctx.currentTime);
-        master.disconnect();
-      } catch {
-        // Ignore
-      }
-    });
+    if (onRegisterMaster) onRegisterMaster(master);
 
     // 1. Warm detuned harmonic portal drone (sine + triangle, no harsh buzz)
     const droneOscA = ctx.createOscillator();
@@ -191,9 +186,6 @@ function triggerPortalSfxNodes(ctx: AudioContext, offsetSec = 0): () => void {
   } catch {
     // Ignore Web Audio errors
   }
-  return () => {
-    stopHandles.forEach((fn) => fn());
-  };
 }
 
 /**
@@ -217,11 +209,11 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   const webAudioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
   const bufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const portalMasterGainRef = useRef<GainNode | null>(null);
+  const portalActiveRef = useRef<boolean>(true);
+  const clockStartedRef = useRef<boolean>(false);
   const pendingPortalSfxAtRef = useRef<number | null>(null);
   const portalElapsedGetterRef = useRef<(() => number) | null>(null);
-  const stopPortalSfxRef = useRef<(() => void) | null>(null);
-  const clockDelayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const portalSfxFiredRef = useRef(false);
 
   const fallbackAudioRef = useRef<HTMLAudioElement | null>(null);
   const fallbackFadeRafRef = useRef<number | null>(null);
@@ -290,14 +282,56 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     [fadeFallbackVolume]
   );
 
+  const beginClockLoopOnCtx = useCallback((ctx: AudioContext, decoded: AudioBuffer) => {
+    if (clockStartedRef.current || isMutedRef.current || ctx.state !== 'running') return;
+    clockStartedRef.current = true;
+
+    const gain = gainNodeRef.current ?? ctx.createGain();
+    if (!gainNodeRef.current) {
+      gain.connect(ctx.destination);
+      gainNodeRef.current = gain;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = decoded;
+    src.loop = true;
+
+    const wholeLoopSec = Math.floor(decoded.duration);
+    if (wholeLoopSec >= 1) {
+      src.loopStart = 0;
+      src.loopEnd = wholeLoopSec;
+    }
+
+    const msIntoSecond = Date.now() % 1000;
+    const alignedOffset = (0.5 + msIntoSecond / 1000) % 1.0;
+
+    src.connect(gain);
+
+    const now = ctx.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(
+      TIMELINE_CONFIG.AUDIO_TARGET_VOLUME,
+      now + TIMELINE_CONFIG.AUDIO_FADE_DURATION
+    );
+
+    src.start(0, alignedOffset);
+    bufferSourceRef.current = src;
+    usingFallbackRef.current = false;
+  }, []);
+
   const attemptStartAudio = useCallback(
     (fromUserGesture: boolean) => {
       if (hasStartedRef.current || startingRef.current || isMutedRef.current) return;
       startingRef.current = true;
 
-      // Without a user gesture, test autoplay cleanly with HTMLAudioElement
+      // Without a user gesture, only test if portal is already done
       if (!fromUserGesture) {
-        startFallbackSync(true);
+        if (!portalActiveRef.current) {
+          startFallbackSync(true);
+        } else {
+          startingRef.current = false;
+        }
         return;
       }
 
@@ -305,9 +339,12 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
 
-      // If Web Audio API or pre-fetched buffer isn't ready, unlock synchronously via <audio>
       if (!AudioCtx || !rawBufferRef.current) {
-        startFallbackSync(true);
+        if (!portalActiveRef.current) {
+          startFallbackSync(true);
+        } else {
+          startingRef.current = false;
+        }
         return;
       }
 
@@ -330,12 +367,6 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
 
         const resumePromise = ctx.state === 'suspended' ? ctx.resume() : Promise.resolve();
 
-        const gain = gainNodeRef.current ?? ctx.createGain();
-        if (!gainNodeRef.current) {
-          gain.connect(ctx.destination);
-          gainNodeRef.current = gain;
-        }
-
         const decodePromise = decodedBufferRef.current
           ? Promise.resolve(decodedBufferRef.current)
           : ctx.decodeAudioData(rawBufferRef.current.slice(0)).then((d) => {
@@ -350,81 +381,51 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
               return;
             }
 
-            // Do not mark started if iOS/Android still kept AudioContext suspended
             if (ctx.state !== 'running') {
               startingRef.current = false;
               return;
             }
 
-            const startClockNow = () => {
-              if (isMutedRef.current || bufferSourceRef.current) return;
-              const src = ctx.createBufferSource();
-              src.buffer = decoded;
-              src.loop = true;
-
-              // Lock loopEnd to whole seconds (15.0s) so 60 BPM beats never drift from AAC padding
-              const wholeLoopSec = Math.floor(decoded.duration);
-              if (wholeLoopSec >= 1) {
-                src.loopStart = 0;
-                src.loopEnd = wholeLoopSec;
-              }
-
-              // Align audio's 0.5s beat offset to the exact wall-clock second boundary
-              const msIntoSecond = Date.now() % 1000;
-              const alignedOffset = (0.5 + msIntoSecond / 1000) % 1.0;
-
-              src.connect(gain);
-
-              const now = ctx.currentTime;
-              gain.gain.cancelScheduledValues(now);
-              gain.gain.setValueAtTime(0, now);
-              gain.gain.linearRampToValueAtTime(
-                TIMELINE_CONFIG.AUDIO_TARGET_VOLUME,
-                now + 1.5
-              );
-
-              src.start(0, alignedOffset);
-              bufferSourceRef.current = src;
-            };
-
-            usingFallbackRef.current = false;
             hasStartedRef.current = true;
             startingRef.current = false;
             setHasStarted(true);
 
-            // Check if the portal is still opening; if so, play ONLY portal SFX now
-            // and delay the clock sound until the portal finishes opening.
-            const offsetSec = portalElapsedGetterRef.current
-              ? portalElapsedGetterRef.current()
-              : pendingPortalSfxAtRef.current !== null
-                ? (performance.now() - pendingPortalSfxAtRef.current) / 1000
-                : TIMELINE_CONFIG.STAGE_6_EXPAND_END;
-            pendingPortalSfxAtRef.current = null;
-
-            const remainingPortalSec = TIMELINE_CONFIG.STAGE_6_EXPAND_END - offsetSec;
-
-            if (remainingPortalSec > 0.25) {
-              if (!portalSfxFiredRef.current) {
-                portalSfxFiredRef.current = true;
-                stopPortalSfxRef.current = triggerPortalSfxNodes(ctx, Math.max(0, offsetSec));
+            // While portal is opening: play ONLY portal SFX (no clock sound yet)
+            if (portalActiveRef.current) {
+              const fallbackElapsed =
+                pendingPortalSfxAtRef.current !== null
+                  ? (performance.now() - pendingPortalSfxAtRef.current) / 1000
+                  : 0;
+              const offsetSec = portalElapsedGetterRef.current
+                ? portalElapsedGetterRef.current()
+                : fallbackElapsed;
+              pendingPortalSfxAtRef.current = null;
+              if (offsetSec < 6.2) {
+                triggerPortalSfxNodes(ctx, offsetSec, (m) => {
+                  portalMasterGainRef.current = m;
+                });
               }
-              if (clockDelayTimerRef.current) clearTimeout(clockDelayTimerRef.current);
-              clockDelayTimerRef.current = setTimeout(() => {
-                clockDelayTimerRef.current = null;
-                startClockNow();
-              }, Math.round(remainingPortalSec * 1000));
             } else {
-              startClockNow();
+              // Portal already finished: start clock sound now
+              beginClockLoopOnCtx(ctx, decoded);
             }
           })
           .catch(() => {
-            startFallbackSync(true);
+            if (!portalActiveRef.current) {
+              startFallbackSync(true);
+            } else {
+              startingRef.current = false;
+            }
           });
       } catch {
-        startFallbackSync(true);
+        if (!portalActiveRef.current) {
+          startFallbackSync(true);
+        } else {
+          startingRef.current = false;
+        }
       }
     },
-    [startFallbackSync]
+    [startFallbackSync, beginClockLoopOnCtx]
   );
 
   useEffect(() => {
@@ -471,8 +472,6 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     return () => {
       events.forEach((ev) => window.removeEventListener(ev, onFirstGesture, { capture: true }));
       if (fallbackFadeRafRef.current) cancelAnimationFrame(fallbackFadeRafRef.current);
-      if (clockDelayTimerRef.current) clearTimeout(clockDelayTimerRef.current);
-      if (stopPortalSfxRef.current) stopPortalSfxRef.current();
       el.pause();
       if (bufferSourceRef.current) {
         try {
@@ -519,41 +518,14 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     const gain = gainNodeRef.current;
     if (ctx && gain) {
       if (nextMuted) {
-        if (clockDelayTimerRef.current) {
-          clearTimeout(clockDelayTimerRef.current);
-          clockDelayTimerRef.current = null;
-        }
-        if (stopPortalSfxRef.current) {
-          stopPortalSfxRef.current();
-          stopPortalSfxRef.current = null;
-        }
         gain.gain.cancelScheduledValues(ctx.currentTime);
         gain.gain.setValueAtTime(0, ctx.currentTime);
         ctx.suspend().catch(() => {});
       } else {
         ctx.resume()
           .then(() => {
-            if (bufferSourceRef.current) {
-              gain.gain.cancelScheduledValues(ctx.currentTime);
-              gain.gain.setValueAtTime(TIMELINE_CONFIG.AUDIO_TARGET_VOLUME, ctx.currentTime);
-            } else if (decodedBufferRef.current) {
-              // Start clock immediately if user unmuted after portal finished
-              const src = ctx.createBufferSource();
-              src.buffer = decodedBufferRef.current;
-              src.loop = true;
-              const wholeLoopSec = Math.floor(decodedBufferRef.current.duration);
-              if (wholeLoopSec >= 1) {
-                src.loopStart = 0;
-                src.loopEnd = wholeLoopSec;
-              }
-              const msIntoSecond = Date.now() % 1000;
-              const alignedOffset = (0.5 + msIntoSecond / 1000) % 1.0;
-              src.connect(gain);
-              gain.gain.cancelScheduledValues(ctx.currentTime);
-              gain.gain.setValueAtTime(TIMELINE_CONFIG.AUDIO_TARGET_VOLUME, ctx.currentTime);
-              src.start(0, alignedOffset);
-              bufferSourceRef.current = src;
-            }
+            gain.gain.cancelScheduledValues(ctx.currentTime);
+            gain.gain.setValueAtTime(TIMELINE_CONFIG.AUDIO_TARGET_VOLUME, ctx.currentTime);
           })
           .catch(() => {});
       }
@@ -589,7 +561,54 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
+  const stopPortalSfx = useCallback(() => {
+    const m = portalMasterGainRef.current;
+    const ctx = webAudioCtxRef.current;
+    if (m && ctx) {
+      try {
+        m.gain.cancelScheduledValues(ctx.currentTime);
+        m.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 0.12);
+      } catch {
+        // Ignore
+      }
+    }
+    portalMasterGainRef.current = null;
+  }, []);
+
+  const startClockAudio = useCallback(() => {
+    portalActiveRef.current = false;
+    if (isMutedRef.current || clockStartedRef.current) return;
+
+    const ctx = webAudioCtxRef.current;
+    const decoded = decodedBufferRef.current;
+
+    if (ctx && ctx.state === 'running' && decoded) {
+      hasStartedRef.current = true;
+      setHasStarted(true);
+      beginClockLoopOnCtx(ctx, decoded);
+      return;
+    }
+
+    // If audio was unlocked via gesture earlier and buffer is still decoding, decode now
+    if (ctx && ctx.state === 'running' && rawBufferRef.current && !decoded) {
+      ctx
+        .decodeAudioData(rawBufferRef.current.slice(0))
+        .then((d) => {
+          decodedBufferRef.current = d;
+          beginClockLoopOnCtx(ctx, d);
+        })
+        .catch(() => {
+          startFallbackSync(true);
+        });
+      return;
+    }
+
+    // Otherwise try autoplay (if browser allows it) or wait for first user gesture
+    attemptStartAudio(false);
+  }, [attemptStartAudio, beginClockLoopOnCtx, startFallbackSync]);
+
   const playPortalSfx = useCallback((getElapsedSec?: () => number) => {
+    portalActiveRef.current = true;
     if (isMutedRef.current) return;
     portalElapsedGetterRef.current = getElapsedSec ?? null;
 
@@ -602,60 +621,35 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       const ctx = webAudioCtxRef.current ?? new AudioCtx();
       webAudioCtxRef.current = ctx;
       if (ctx.state === 'suspended') {
-        // Queue SFX to fire as soon as first user gesture unlocks AudioContext
         pendingPortalSfxAtRef.current = performance.now();
         return;
       }
 
+      hasStartedRef.current = true;
+      setHasStarted(true);
       pendingPortalSfxAtRef.current = null;
-      if (!portalSfxFiredRef.current) {
-        portalSfxFiredRef.current = true;
-        const offsetSec = getElapsedSec ? getElapsedSec() : 0;
-        stopPortalSfxRef.current = triggerPortalSfxNodes(ctx, offsetSec);
-      }
+      const offsetSec = getElapsedSec ? getElapsedSec() : 0;
+      triggerPortalSfxNodes(ctx, offsetSec, (m) => {
+        portalMasterGainRef.current = m;
+      });
     } catch {
       // Ignore Web Audio errors
-    }
-  }, []);
-
-  const skipPortalSfx = useCallback(() => {
-    if (stopPortalSfxRef.current) {
-      stopPortalSfxRef.current();
-      stopPortalSfxRef.current = null;
-    }
-    if (clockDelayTimerRef.current) {
-      clearTimeout(clockDelayTimerRef.current);
-      clockDelayTimerRef.current = null;
-    }
-
-    if (isMutedRef.current) return;
-    const ctx = webAudioCtxRef.current;
-    const gain = gainNodeRef.current;
-    const decoded = decodedBufferRef.current;
-    if (ctx && gain && decoded && !bufferSourceRef.current && ctx.state === 'running') {
-      const src = ctx.createBufferSource();
-      src.buffer = decoded;
-      src.loop = true;
-      const wholeLoopSec = Math.floor(decoded.duration);
-      if (wholeLoopSec >= 1) {
-        src.loopStart = 0;
-        src.loopEnd = wholeLoopSec;
-      }
-      const msIntoSecond = Date.now() % 1000;
-      const alignedOffset = (0.5 + msIntoSecond / 1000) % 1.0;
-      src.connect(gain);
-      gain.gain.cancelScheduledValues(ctx.currentTime);
-      gain.gain.setValueAtTime(0, ctx.currentTime);
-      gain.gain.linearRampToValueAtTime(TIMELINE_CONFIG.AUDIO_TARGET_VOLUME, ctx.currentTime + 1.0);
-      src.start(0, alignedOffset);
-      bufferSourceRef.current = src;
     }
   }, []);
 
   const showTapHint = !hasStarted && !isMuted;
 
   return (
-    <AudioCtrlContext.Provider value={{ isMuted, hasStarted, toggleMute, playPortalSfx, skipPortalSfx }}>
+    <AudioCtrlContext.Provider
+      value={{
+        isMuted,
+        hasStarted,
+        toggleMute,
+        playPortalSfx,
+        startClockAudio,
+        stopPortalSfx,
+      }}
+    >
       {children}
 
       {/* Top-right Mute / Unmute Button (44x44px min tap target) */}

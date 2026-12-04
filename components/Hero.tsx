@@ -45,7 +45,7 @@ function preloadAndDecode(src: string): Promise<void> {
 }
 
 export default function Hero() {
-  const { playPortalSfx } = useAudioController();
+  const { playPortalSfx, skipPortalSfx } = useAudioController();
   const [phase, setPhase] = useState<Phase>('loading');
 
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
@@ -339,12 +339,13 @@ export default function Hero() {
   }, [phase, isMobile, reducedMotion]);
 
   const handleSkip = useCallback(() => {
+    skipPortalSfx();
     if (tlRef.current) {
       tlRef.current.progress(1);
     } else {
       finishSequence();
     }
-  }, [finishSequence]);
+  }, [finishSequence, skipPortalSfx]);
 
   return (
     <main className="hero-root">

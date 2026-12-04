@@ -1,49 +1,505 @@
+/* ==========================================================================
+   UDHAYAM IS COMING — Next.js Automatic Portal & Hero Stylesheet
+   ========================================================================== */
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --desktop-text-top: 76%;
+  --desktop-text-size: 2.35cqw;
+  --mobile-text-top: 84%;
+  --emerald: #2dff7a;
+  --deep-green: #0f9d58;
+  --gold: #c9a227;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
-html {
-  height: 100%;
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
 }
 
 html,
 body {
-  max-width: 100vw;
-  overflow-x: hidden;
-}
-
-body {
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+  width: 100%;
+  height: 100%;
+  background-color: #000;
+  color: #fff;
+  overflow: hidden;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 }
 
-* {
-  box-sizing: border-box;
-  padding: 0;
-  margin: 0;
+:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 3px;
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
+/* ==========================================================================
+   Root & Stage Shell
+   ========================================================================== */
+.hero-root {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  background-color: #000;
+  overflow: hidden;
 }
 
-@media (prefers-color-scheme: dark) {
-  html {
-    color-scheme: dark;
+.hero-stage-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #000;
+}
+
+.hero-media-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
+  will-change: transform, opacity;
+}
+
+.hero-media-wrap.is-hidden-load {
+  opacity: 0;
+}
+
+.hero-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.hero-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1);
+  filter: url(#hero-sharpen) contrast(1.08) saturate(1.12) brightness(1.04);
+  will-change: transform;
+}
+
+.hero-img.is-ken-burns {
+  animation: kenBurnsZoom 20s ease-in-out infinite alternate;
+}
+
+@keyframes kenBurnsZoom {
+  0% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(1.06);
+  }
+}
+
+.ember-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   Layout A: DESKTOP / LANDSCAPE (16:9 Stage + Percentage Text)
+   ========================================================================== */
+@media (orientation: landscape) {
+  .stage-box {
+    position: relative;
+    width: min(100vw, calc(100vh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    container-type: inline-size;
+    overflow: hidden;
+    background-color: #000;
+  }
+
+  .hero-img {
+    object-position: center;
+  }
+
+  .stage-edge-fade {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+    background:
+      linear-gradient(to right, #000 0%, transparent 4.5%, transparent 95.5%, #000 100%),
+      linear-gradient(to bottom, #000 0%, transparent 5.5%, transparent 94.5%, #000 100%);
+  }
+
+  .mobile-bottom-gradient,
+  .hero-lockup-mobile {
+    display: none;
+  }
+
+  .hero-lockup-desktop {
+    position: absolute;
+    left: 50%;
+    top: var(--desktop-text-top);
+    transform: translate(-50%, -50%);
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.1cqw;
+    opacity: 0;
+    will-change: opacity;
+  }
+
+  .hero-title-desktop {
+    white-space: nowrap;
+    font-family: var(--font-montserrat), Arial, Helvetica, sans-serif;
+    font-weight: 700;
+    font-size: var(--desktop-text-size);
+    line-height: 1;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #fff;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
+  }
+
+  .countdown-clock {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 1.5cqw;
+  }
+
+  .countdown-unit {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.65cqw;
+  }
+
+  .countdown-digits {
+    display: flex;
+    gap: 0.7cqw;
+    font-family: var(--font-montserrat), Arial, Helvetica, sans-serif;
+    font-weight: 700;
+    font-size: 5.4cqw;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: #fff;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.85);
+  }
+
+  .countdown-colon {
+    font-family: var(--font-montserrat), Arial, Helvetica, sans-serif;
+    font-weight: 700;
+    font-size: 4.8cqw;
+    line-height: 0.98;
+    color: #fff;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.85);
+    transition: opacity 0.14s ease, text-shadow 0.14s ease;
+  }
+
+  .countdown-clock.is-beat .countdown-colon {
+    text-shadow: 0 0 12px rgba(45, 255, 122, 0.65), 0 2px 14px rgba(0, 0, 0, 0.85);
+  }
+
+  .countdown-label {
+    font-family: var(--font-montserrat), Arial, Helvetica, sans-serif;
+    font-weight: 700;
+    font-size: 0.92cqw;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.92);
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85);
+  }
+}
+
+/* ==========================================================================
+   Layout B: MOBILE / PORTRAIT (100dvh Viewport + Two-Line Text)
+   ========================================================================== */
+@media (orientation: portrait) {
+  .stage-box {
+    position: relative;
+    width: 100vw;
+    height: 100dvh;
+    overflow: hidden;
+    background-color: #000;
+  }
+
+  .hero-img {
+    object-position: 55% 40%;
+  }
+
+  .stage-edge-fade,
+  .hero-lockup-desktop {
+    display: none;
+  }
+
+  .mobile-bottom-gradient {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+    background: linear-gradient(to bottom, transparent 55%, rgba(0, 0, 0, 0.65) 100%);
+  }
+
+  .hero-lockup-mobile {
+    position: fixed;
+    left: 50%;
+    top: calc(var(--mobile-text-top) - env(safe-area-inset-bottom, 0px) * 0.5);
+    transform: translate(-50%, -50%);
+    z-index: 5;
+    width: 94vw;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.65rem;
+    opacity: 0;
+    will-change: opacity;
+  }
+
+  .hero-title-mobile {
+    text-align: center;
+    white-space: nowrap;
+    font-family: var(--font-montserrat), Arial, Helvetica, sans-serif;
+    font-weight: 700;
+    font-size: clamp(0.95rem, 4.2vw, 1.4rem);
+    line-height: 1.1;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #fff;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+  }
+
+  .countdown-clock {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: clamp(0.35rem, 2vw, 0.75rem);
+  }
+
+  .countdown-unit {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .countdown-digits {
+    display: flex;
+    gap: clamp(0.12rem, 0.8vw, 0.35rem);
+    font-family: var(--font-montserrat), Arial, Helvetica, sans-serif;
+    font-weight: 700;
+    font-size: clamp(1.3rem, 6vw, 2.2rem);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: #fff;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+  }
+
+  .countdown-colon {
+    font-family: var(--font-montserrat), Arial, Helvetica, sans-serif;
+    font-weight: 700;
+    font-size: clamp(1.15rem, 5.4vw, 2rem);
+    line-height: 0.98;
+    color: #fff;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+    transition: opacity 0.14s ease, text-shadow 0.14s ease;
+  }
+
+  .countdown-clock.is-beat .countdown-colon {
+    text-shadow: 0 0 10px rgba(45, 255, 122, 0.65), 0 2px 12px rgba(0, 0, 0, 0.85);
+  }
+
+  .countdown-label {
+    font-family: var(--font-montserrat), Arial, Helvetica, sans-serif;
+    font-weight: 700;
+    font-size: clamp(0.45rem, 1.9vw, 0.65rem);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.9);
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85);
+  }
+}
+
+/* ==========================================================================
+   Black Hole Mask Overlay & 3D Portal Layer
+   ========================================================================== */
+.portal-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: transparent;
+}
+
+.portal-canvas-wrap {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Pure CSS Procedural Gradient Fallback (No Portal Images) */
+.portal-css-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.portal-css-ring {
+  width: min(55vw, 55vh);
+  height: min(55vw, 55vh);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    transparent 48%,
+    rgba(15, 157, 88, 0.7) 56%,
+    rgba(234, 255, 240, 0.95) 60%,
+    rgba(45, 255, 122, 0.65) 65%,
+    transparent 74%
+  );
+  mix-blend-mode: screen;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+/* Soft Emerald Flash Layer */
+.emerald-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle at center,
+    rgba(45, 255, 122, 0.72) 0%,
+    rgba(15, 157, 88, 0.52) 55%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+/* ==========================================================================
+   Persistent Audio Toggle, "Tap for sound" Pill & Skip Intro
+   ========================================================================== */
+.audio-toggle {
+  position: fixed;
+  top: calc(1rem + env(safe-area-inset-top, 0px));
+  right: calc(1rem + env(safe-area-inset-right, 0px));
+  z-index: 40;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  cursor: pointer;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.audio-toggle:hover {
+  border-color: var(--emerald);
+  transform: scale(1.06);
+}
+
+.audio-toggle.is-muted {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.tap-sound-pill {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.95rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.6);
+  color: rgba(255, 255, 255, 0.72);
+  font-family: var(--font-cinzel), Georgia, serif;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  animation: pillPulse 2.6s ease-in-out infinite;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.tap-sound-pill:hover {
+  border-color: var(--emerald);
+  color: #fff;
+}
+
+@keyframes pillPulse {
+  0%, 100% {
+    opacity: 0.58;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.skip-intro-btn {
+  position: fixed;
+  z-index: 40;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+  transition: color 0.2s ease, border-color 0.2s ease;
+}
+
+.skip-intro-btn:hover {
+  color: #fff;
+  border-color: var(--emerald);
+}
+
+@media (orientation: landscape) {
+  .skip-intro-btn {
+    bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+    right: calc(1.25rem + env(safe-area-inset-right, 0px));
+  }
+}
+
+@media (orientation: portrait) {
+  .skip-intro-btn {
+    top: calc(1rem + env(safe-area-inset-top, 0px));
+    left: calc(1rem + env(safe-area-inset-left, 0px));
+  }
+}
+
+/* ==========================================================================
+   Reduced Motion Preference
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .hero-img.is-ken-burns,
+  .tap-sound-pill {
+    animation: none !important;
+  }
+
+  .hero-img {
+    transform: scale(1) !important;
   }
 }

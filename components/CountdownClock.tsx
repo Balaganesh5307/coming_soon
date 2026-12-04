@@ -11,8 +11,10 @@ interface TimeRemaining {
   seconds: number;
 }
 
-function getTimeRemaining(targetIso: string): TimeRemaining {
-  const now = new Date();
+function getTimeRemaining(targetIso: string, nowMs: number): TimeRemaining {
+  // Snap to nearest whole second so +/-20ms timer jitter never skips a second
+  const snappedNowMs = Math.round(nowMs / 1000) * 1000;
+  const now = new Date(snappedNowMs);
   const target = new Date(targetIso);
 
   if (now.getTime() >= target.getTime()) {
@@ -33,7 +35,7 @@ function getTimeRemaining(targetIso: string): TimeRemaining {
   }
 
   const diffMs = Math.max(0, target.getTime() - candidate.getTime());
-  const totalSeconds = Math.floor(diffMs / 1000);
+  const totalSeconds = Math.round(diffMs / 1000);
 
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
@@ -56,6 +58,12 @@ const UNITS: { key: keyof TimeRemaining; label: string }[] = [
   { key: 'seconds', label: 'SECONDS' },
 ];
 
+function getNextSecondDelayMs(): number {
+  const rem = 1000 - (Date.now() % 1000);
+  // If timer fired slightly early (< 50ms before boundary), wait for the following second
+  return rem < 50 ? rem + 1000 : rem;
+}
+
 export default function CountdownClock() {
   const [time, setTime] = useState<TimeRemaining | null>(null);
   const [isBeat, setIsBeat] = useState(false);
@@ -65,19 +73,16 @@ export default function CountdownClock() {
     let beatOffId: ReturnType<typeof setTimeout>;
 
     const updateAndScheduleNext = () => {
-      setTime(getTimeRemaining(LAYOUT_CONFIG.TARGET_DATE));
+      setTime(getTimeRemaining(LAYOUT_CONFIG.TARGET_DATE, Date.now()));
       setIsBeat(true);
       beatOffId = setTimeout(() => setIsBeat(false), 160);
 
-      // Align next tick precisely to the top of the next wall-clock second
-      const msUntilNextSecond = 1000 - (Date.now() % 1000);
-      timeoutId = setTimeout(updateAndScheduleNext, msUntilNextSecond);
+      timeoutId = setTimeout(updateAndScheduleNext, getNextSecondDelayMs());
     };
 
     queueMicrotask(() => {
-      setTime(getTimeRemaining(LAYOUT_CONFIG.TARGET_DATE));
-      const msUntilNextSecond = 1000 - (Date.now() % 1000);
-      timeoutId = setTimeout(updateAndScheduleNext, msUntilNextSecond);
+      setTime(getTimeRemaining(LAYOUT_CONFIG.TARGET_DATE, Date.now()));
+      timeoutId = setTimeout(updateAndScheduleNext, getNextSecondDelayMs());
     });
 
     return () => {

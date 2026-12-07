@@ -53,6 +53,7 @@ export default function Hero() {
 
   const stageShellRef = useRef<HTMLElement>(null);
   const heroImageWrapRef = useRef<HTMLDivElement>(null);
+  const collegeRef = useRef<HTMLDivElement>(null);
   const titleDesktopRef = useRef<HTMLDivElement>(null);
   const titleMobileRef = useRef<HTMLDivElement>(null);
   const flashRef = useRef<HTMLDivElement>(null);
@@ -100,7 +101,7 @@ export default function Hero() {
   useEffect(() => {
     if (phase !== 'opening') return;
 
-    const titles = [titleDesktopRef.current, titleMobileRef.current].filter(Boolean);
+    const titles = [collegeRef.current, titleDesktopRef.current, titleMobileRef.current].filter(Boolean);
 
     if (!reducedMotion) {
       playPortalSfx(() => (tlRef.current ? tlRef.current.time() : 0));
@@ -280,9 +281,9 @@ export default function Hero() {
     };
   }, [phase, reducedMotion, finishSequence, playPortalSfx]);
 
-  // Desktop-only subtle green ember particles behind text in final state
+  // Green magical ember particles drifting left-to-right behind text in final state
   useEffect(() => {
-    if (phase !== 'final' || isMobile || reducedMotion) return;
+    if (phase !== 'final' || reducedMotion) return;
     const canvas = emberCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -299,13 +300,14 @@ export default function Hero() {
     resize();
     window.addEventListener('resize', resize);
 
-    const particles = Array.from({ length: TIMELINE_CONFIG.EMBER_PARTICLES_DESKTOP }, () => ({
+    const count = isMobile ? 18 : TIMELINE_CONFIG.EMBER_PARTICLES_DESKTOP;
+    const particles = Array.from({ length: count }, () => ({
       x: Math.random() * width,
       y: Math.random() * height,
       r: 0.9 + Math.random() * 1.6,
       speedX: 0.35 + Math.random() * 0.65,
       swayOffset: Math.random() * Math.PI * 2,
-      alpha: 0.22 + Math.random() * 0.45,
+      alpha: 0.25 + Math.random() * 0.48,
     }));
 
     const draw = (time: number) => {
@@ -325,7 +327,7 @@ export default function Hero() {
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
           ctx.fillStyle = `rgba(45, 255, 122, ${p.alpha})`;
-          ctx.shadowBlur = 8;
+          ctx.shadowBlur = isMobile ? 5 : 8;
           ctx.shadowColor = '#2dff7a';
           ctx.fill();
         }
@@ -381,12 +383,17 @@ export default function Hero() {
               />
             </picture>
 
-            {phase === 'final' && !isMobile && !reducedMotion && (
+            {phase === 'final' && !reducedMotion && (
               <canvas ref={emberCanvasRef} className="ember-canvas" aria-hidden="true" />
             )}
 
             <div className="stage-edge-fade" aria-hidden="true" />
             <div className="mobile-bottom-gradient" aria-hidden="true" />
+
+            <div ref={collegeRef} className="college-header">
+              <p className="college-name">KIT - KALAIGNARKARUNANIDHI INSTITUTE OF TECHNOLOGY</p>
+              <p className="college-city">COIMBATORE</p>
+            </div>
 
             <div ref={titleDesktopRef} className="hero-lockup-desktop">
               <h1 className="hero-title-desktop">UDHAYAM IS COMING</h1>

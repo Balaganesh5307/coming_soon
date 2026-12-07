@@ -12,7 +12,7 @@ const montserrat = Montserrat({
 
 const cinzel = Cinzel({
   subsets: ['latin'],
-  weight: ['400', '600'],
+  weight: ['400', '600', '700'],
   variable: '--font-cinzel',
   display: 'swap',
 });

@@ -208,7 +208,8 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   const decodedBufferRef = useRef<AudioBuffer | null>(null);
   const webAudioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
-  const bufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const loopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeLoopSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const portalMasterGainRef = useRef<GainNode | null>(null);
   const portalActiveRef = useRef<boolean>(true);
   const clockStartedRef = useRef<boolean>(false);
@@ -282,43 +283,119 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     [fadeFallbackVolume]
   );
 
-  const beginClockLoopOnCtx = useCallback((ctx: AudioContext, decoded: AudioBuffer) => {
-    if (clockStartedRef.current || isMutedRef.current || ctx.state !== 'running') return;
-    clockStartedRef.current = true;
-
-    const gain = gainNodeRef.current ?? ctx.createGain();
-    if (!gainNodeRef.current) {
-      gain.connect(ctx.destination);
-      gainNodeRef.current = gain;
+  const stopAllClockSources = useCallback(() => {
+    if (loopTimerRef.current) {
+      clearTimeout(loopTimerRef.current);
+      loopTimerRef.current = null;
     }
-
-    const src = ctx.createBufferSource();
-    src.buffer = decoded;
-    src.loop = true;
-
-    const wholeLoopSec = Math.floor(decoded.duration);
-    if (wholeLoopSec >= 1) {
-      src.loopStart = 0;
-      src.loopEnd = wholeLoopSec;
-    }
-
-    const msIntoSecond = Date.now() % 1000;
-    const alignedOffset = (0.5 + msIntoSecond / 1000) % 1.0;
-
-    src.connect(gain);
-
-    const now = ctx.currentTime;
-    gain.gain.cancelScheduledValues(now);
-    gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(
-      TIMELINE_CONFIG.AUDIO_TARGET_VOLUME,
-      now + TIMELINE_CONFIG.AUDIO_FADE_DURATION
-    );
-
-    src.start(0, alignedOffset);
-    bufferSourceRef.current = src;
-    usingFallbackRef.current = false;
+    activeLoopSourcesRef.current.forEach((src) => {
+      try {
+        src.stop();
+      } catch {
+        // Ignore
+      }
+    });
+    activeLoopSourcesRef.current.clear();
+    clockStartedRef.current = false;
   }, []);
+
+  const beginClockLoopOnCtx = useCallback(
+    (ctx: AudioContext, decoded: AudioBuffer) => {
+      if (clockStartedRef.current || isMutedRef.current || ctx.state !== 'running') return;
+      clockStartedRef.current = true;
+
+      const gain = gainNodeRef.current ?? ctx.createGain();
+      if (!gainNodeRef.current) {
+        gain.connect(ctx.destination);
+        gainNodeRef.current = gain;
+      }
+
+      const now = ctx.currentTime;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(
+        TIMELINE_CONFIG.AUDIO_TARGET_VOLUME,
+        now + TIMELINE_CONFIG.AUDIO_FADE_DURATION
+      );
+
+      // Use 14.0s (7 full TOCK+TICK pairs: 0.5s..13.5s) with 0.15s crossfade
+      // so AAC priming silence at 0.0s & chopped tail at 15.0s are never heard.
+      const canCrossfade14s = decoded.duration >= 14.5;
+      if (!canCrossfade14s) {
+        const src = ctx.createBufferSource();
+        src.buffer = decoded;
+        src.loop = true;
+        src.connect(gain);
+        const alignedOffset = (0.5 + (Date.now() % 1000) / 1000) % 1.0;
+        src.start(0, alignedOffset);
+        activeLoopSourcesRef.current.add(src);
+        usingFallbackRef.current = false;
+        return;
+      }
+
+      const CYCLE_SEC = 14.0;
+      const SLICE_START = 0.35; // 150ms before first TOCK at 0.5s
+      const CROSSFADE = 0.15;
+      const SLICE_DUR = CYCLE_SEC + CROSSFADE; // 14.15s
+
+      // Compute initial offset inside [0.35, 14.35) aligned to wall-clock second
+      const msIntoSecond = Date.now() % 1000;
+      const beatPhase = (0.5 + msIntoSecond / 1000) % 1.0; // 0.5s = on the beat
+      // Start at first beat-aligned position >= SLICE_START
+      let firstOffset = beatPhase;
+      while (firstOffset < SLICE_START) firstOffset += 1.0;
+      const firstRemaining = CYCLE_SEC + SLICE_START - firstOffset;
+
+      const schedulePass = (
+        startAtCtxTime: number,
+        offsetInFile: number,
+        playDur: number,
+        fadeIn: boolean
+      ) => {
+        if (isMutedRef.current || !clockStartedRef.current) return;
+
+        const src = ctx.createBufferSource();
+        src.buffer = decoded;
+
+        const sliceGain = ctx.createGain();
+        if (fadeIn) {
+          sliceGain.gain.setValueAtTime(0.001, startAtCtxTime);
+          sliceGain.gain.linearRampToValueAtTime(1.0, startAtCtxTime + CROSSFADE);
+        } else {
+          sliceGain.gain.setValueAtTime(1.0, startAtCtxTime);
+        }
+
+        const fadeOutAt = startAtCtxTime + playDur - CROSSFADE;
+        if (fadeOutAt > startAtCtxTime) {
+          sliceGain.gain.setValueAtTime(1.0, fadeOutAt);
+          sliceGain.gain.linearRampToValueAtTime(0.001, startAtCtxTime + playDur);
+        }
+
+        src.connect(sliceGain);
+        sliceGain.connect(gain);
+        src.start(startAtCtxTime, offsetInFile, playDur);
+
+        activeLoopSourcesRef.current.add(src);
+        src.onended = () => {
+          activeLoopSourcesRef.current.delete(src);
+        };
+
+        // Schedule next 14.0s pass slightly ahead of handoff
+        const nextStartCtxTime = startAtCtxTime + (playDur - CROSSFADE);
+        const msUntilNextSchedule = Math.max(
+          50,
+          (nextStartCtxTime - ctx.currentTime - 0.5) * 1000
+        );
+        loopTimerRef.current = setTimeout(() => {
+          schedulePass(nextStartCtxTime, SLICE_START, SLICE_DUR, true);
+        }, msUntilNextSchedule);
+      };
+
+      schedulePass(now, firstOffset, firstRemaining + CROSSFADE, false);
+      usingFallbackRef.current = false;
+    },
+    []
+  );
 
   const attemptStartAudio = useCallback(
     (fromUserGesture: boolean) => {
@@ -473,18 +550,12 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       events.forEach((ev) => window.removeEventListener(ev, onFirstGesture, { capture: true }));
       if (fallbackFadeRafRef.current) cancelAnimationFrame(fallbackFadeRafRef.current);
       el.pause();
-      if (bufferSourceRef.current) {
-        try {
-          bufferSourceRef.current.stop();
-        } catch {
-          // Ignore
-        }
-      }
+      stopAllClockSources();
       if (webAudioCtxRef.current) {
         webAudioCtxRef.current.close().catch(() => {});
       }
     };
-  }, [attemptStartAudio]);
+  }, [attemptStartAudio, stopAllClockSources]);
 
   const toggleMute = useCallback(() => {
     const nextMuted = !isMutedRef.current;

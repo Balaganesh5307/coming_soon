@@ -301,11 +301,15 @@ export default function Hero() {
     window.addEventListener('resize', resize);
 
     const count = isMobile ? 18 : TIMELINE_CONFIG.EMBER_PARTICLES_DESKTOP;
+    const mobileCutY = height * 0.25; // 3/4 of the way up from bottom
+
     const particles = Array.from({ length: count }, () => ({
       x: Math.random() * width,
-      y: Math.random() * height,
+      y: isMobile
+        ? mobileCutY + Math.random() * (height - mobileCutY)
+        : Math.random() * height,
       r: 0.9 + Math.random() * 1.6,
-      speedX: 0.35 + Math.random() * 0.65,
+      speed: 0.35 + Math.random() * 0.65,
       swayOffset: Math.random() * Math.PI * 2,
       alpha: 0.25 + Math.random() * 0.48,
     }));
@@ -313,20 +317,46 @@ export default function Hero() {
     const draw = (time: number) => {
       if (!document.hidden && width > 0 && height > 0) {
         ctx.clearRect(0, 0, width, height);
+        const cutY = height * 0.25;
+        const fadeStartY = height * 0.35;
+
         for (let i = 0; i < particles.length; i++) {
           const p = particles[i];
-          p.x += p.speedX;
-          p.y += Math.sin(time * 0.0012 + p.swayOffset) * 0.28 - 0.06;
-          if (p.x > width + 10) {
-            p.x = -10;
-            p.y = Math.random() * height;
+          let drawAlpha = p.alpha;
+
+          if (isMobile) {
+            // Mobile: drift bottom to top, fade & disappear at 3/4 height (y <= 25%)
+            p.y -= p.speed;
+            p.x += Math.sin(time * 0.0012 + p.swayOffset) * 0.28;
+
+            if (p.y <= cutY) {
+              p.y = height + 10;
+              p.x = Math.random() * width;
+            }
+            if (p.x < -10) p.x = width + 10;
+            if (p.x > width + 10) p.x = -10;
+
+            if (p.y < fadeStartY) {
+              const fadeRatio = Math.max(0, (p.y - cutY) / (fadeStartY - cutY));
+              drawAlpha = p.alpha * fadeRatio;
+            }
+          } else {
+            // Laptop / Desktop: drift left to right with gentle vertical sway
+            p.x += p.speed;
+            p.y += Math.sin(time * 0.0012 + p.swayOffset) * 0.28 - 0.06;
+            if (p.x > width + 10) {
+              p.x = -10;
+              p.y = Math.random() * height;
+            }
+            if (p.y < -10) p.y = height + 10;
+            if (p.y > height + 10) p.y = -10;
           }
-          if (p.y < -10) p.y = height + 10;
-          if (p.y > height + 10) p.y = -10;
+
+          if (drawAlpha <= 0.01) continue;
 
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(45, 255, 122, ${p.alpha})`;
+          ctx.fillStyle = `rgba(45, 255, 122, ${drawAlpha})`;
           ctx.shadowBlur = isMobile ? 5 : 8;
           ctx.shadowColor = '#2dff7a';
           ctx.fill();

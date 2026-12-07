@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Cinzel, Montserrat } from 'next/font/google';
+import { Cinzel, Montserrat, Orbitron } from 'next/font/google';
 import { AudioProvider } from '@/components/AudioController';
 import './globals.css';
 
@@ -12,8 +12,15 @@ const montserrat = Montserrat({
 
 const cinzel = Cinzel({
   subsets: ['latin'],
-  weight: ['400', '600', '700'],
+  weight: ['400', '600', '700', '900'],
   variable: '--font-cinzel',
+  display: 'swap',
+});
+
+const orbitron = Orbitron({
+  subsets: ['latin'],
+  weight: ['700', '800'],
+  variable: '--font-orbitron',
   display: 'swap',
 });
 
@@ -54,7 +61,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${montserrat.variable} ${cinzel.variable}`}>
+    <html lang="en" className={`${montserrat.variable} ${cinzel.variable} ${orbitron.variable}`}>
       <head>
         {/* Orientation-matched image preload */}
         <link
